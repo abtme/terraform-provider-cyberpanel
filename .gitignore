@@ -1,0 +1,14 @@
+# Compiled provider binary
+terraform-provider-cyberpanel
+
+# Local test directory (contains tfstate)
+test-local/
+
+# Terraform state and overrides
+*.tfstate
+*.tfstate.*
+.terraform/
+.terraform.lock.hcl
+
+# Claude Code local settings
+.claude/
