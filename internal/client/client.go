@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"strings"
 	"time"
 )
@@ -44,6 +45,19 @@ func New(baseURL, adminUser, adminPass string, insecureSkipVerify bool) *Client 
 
 // ── Internal helpers ──────────────────────────────────────────────────────
 
+// debugHTTP reports whether CYBERPANEL_DEBUG_HTTP is set, enabling verbose
+// request/response logging to stderr. adminPass is always redacted.
+func debugHTTP() bool {
+	return os.Getenv("CYBERPANEL_DEBUG_HTTP") != ""
+}
+
+func (c *Client) redact(s string) string {
+	if c.adminPass == "" {
+		return s
+	}
+	return strings.ReplaceAll(s, c.adminPass, "[redacted]")
+}
+
 // post sends a JSON POST to /api/<endpoint> (legacy API, credentials in body).
 func (c *Client) post(endpoint string, payload, result interface{}) error {
 	body, err := json.Marshal(payload)
@@ -51,14 +65,26 @@ func (c *Client) post(endpoint string, payload, result interface{}) error {
 		return fmt.Errorf("failed to marshal request: %w", err)
 	}
 	url := fmt.Sprintf("%s/api/%s", c.baseURL, endpoint)
+	if debugHTTP() {
+		fmt.Fprintf(os.Stderr, "CYBERPANEL_DEBUG_HTTP: POST %s body=%q\n", url, c.redact(string(body)))
+	}
 	resp, err := c.httpClient.Post(url, "application/json", bytes.NewReader(body))
 	if err != nil {
+		if debugHTTP() {
+			fmt.Fprintf(os.Stderr, "CYBERPANEL_DEBUG_HTTP: request failed: %v\n", err)
+		}
 		return fmt.Errorf("CyberPanel API request failed: %w", err)
 	}
 	defer resp.Body.Close()
+	if debugHTTP() {
+		fmt.Fprintf(os.Stderr, "CYBERPANEL_DEBUG_HTTP: response status=%s\n", resp.Status)
+	}
 	raw, err := io.ReadAll(resp.Body)
 	if err != nil {
 		return fmt.Errorf("failed to read response: %w", err)
+	}
+	if debugHTTP() {
+		fmt.Fprintf(os.Stderr, "CYBERPANEL_DEBUG_HTTP: response body=%q\n", c.redact(string(raw)))
 	}
 	if err := json.Unmarshal(raw, result); err != nil {
 		return fmt.Errorf("failed to parse CyberPanel response (%s): %w", string(raw), err)
@@ -83,6 +109,9 @@ func (c *Client) cloudPost(controller string, payload map[string]interface{}, re
 		return fmt.Errorf("failed to marshal request: %w", err)
 	}
 	apiURL := fmt.Sprintf("%s/cloudAPI/", c.baseURL)
+	if debugHTTP() {
+		fmt.Fprintf(os.Stderr, "CYBERPANEL_DEBUG_HTTP: POST %s body=%q\n", apiURL, c.redact(string(body)))
+	}
 	req, err := http.NewRequest("POST", apiURL, bytes.NewReader(body))
 	if err != nil {
 		return fmt.Errorf("failed to create request: %w", err)
@@ -92,12 +121,21 @@ func (c *Client) cloudPost(controller string, payload map[string]interface{}, re
 
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
+		if debugHTTP() {
+			fmt.Fprintf(os.Stderr, "CYBERPANEL_DEBUG_HTTP: request failed: %v\n", err)
+		}
 		return fmt.Errorf("CyberPanel cloudAPI request failed: %w", err)
 	}
 	defer resp.Body.Close()
+	if debugHTTP() {
+		fmt.Fprintf(os.Stderr, "CYBERPANEL_DEBUG_HTTP: response status=%s\n", resp.Status)
+	}
 	raw, err := io.ReadAll(resp.Body)
 	if err != nil {
 		return fmt.Errorf("failed to read response: %w", err)
+	}
+	if debugHTTP() {
+		fmt.Fprintf(os.Stderr, "CYBERPANEL_DEBUG_HTTP: response body=%q\n", c.redact(string(raw)))
 	}
 	if err := json.Unmarshal(raw, result); err != nil {
 		return fmt.Errorf("failed to parse CyberPanel response (%s): %w", string(raw), err)
